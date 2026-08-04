@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --background: #05060a;
+  --surface: #0b0d13;
+  --line: rgba(255, 255, 255, 0.08);
+  --foreground: #f5f6f8;
+  --foreground-dim: rgba(245, 246, 248, 0.62);
+  --foreground-faint: rgba(245, 246, 248, 0.38);
+  --green: #22e07a;
+  --green-dim: rgba(34, 224, 122, 0.14);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-foreground: var(--foreground);
+  --color-foreground-dim: var(--foreground-dim);
+  --color-foreground-faint: var(--foreground-faint);
+  --color-green: var(--green);
+  --color-green-dim: var(--green-dim);
+  --font-sans: var(--font-inter);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}

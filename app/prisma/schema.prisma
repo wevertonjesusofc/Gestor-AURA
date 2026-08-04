@@ -1,0 +1,228 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Company {
+  id           String   @id @default(cuid())
+  name         String
+  documentType String // "cpf" | "cnpj"
+  document     String   @unique
+  createdAt    DateTime @default(now())
+
+  // O verify_token do webhook (GET de handshake) é único por App da Meta,
+  // não por empresa — várias empresas compartilham o mesmo App/webhook da
+  // Aura, então ele vive só em WHATSAPP_VERIFY_TOKEN (env), não aqui.
+  whatsappPhoneId           String?   @unique // ID do número na Cloud API — chave usada pra achar a empresa a partir do webhook
+  whatsappAccessToken       String?
+  whatsappConnected         Boolean   @default(false)
+  whatsappBusinessAccountId String?
+  whatsappConnectedAt       DateTime?
+  whatsappLastMessageAt     DateTime?
+
+  weeklyReportEnabled   Boolean @default(false)
+  weeklyReportDay       String? // "monday" | "tuesday" | ...
+  weeklyReportHour      String? // "08:00"
+  weeklyReportFormat    String  @default("texto") // texto | texto_audio
+  weeklyReportRecipient String? // número (só dígitos) que recebe o relatório — normalmente o dono da empresa
+
+  users                 User[]
+  clients               Client[]
+  projects              Project[]
+  financeEntries        FinanceEntry[]
+  agendaEvents          AgendaEvent[]
+  leads                 Lead[]
+  documents             Document[]
+  actionPreferences     AuraActionPreference[]
+  whatsappConversations WhatsAppConversation[]
+  whatsappMessageLogs   WhatsAppMessageLog[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("owner")
+  createdAt    DateTime @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Client {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  status    String   @default("ativo") // ativo | atrasado | inativo
+  createdAt DateTime @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  projects       Project[]
+  financeEntries FinanceEntry[]
+  documents      Document[]
+}
+
+model Project {
+  id        String    @id @default(cuid())
+  title     String
+  status    String    @default("orcamento") // orcamento | contratado | em_producao | entregue
+  value     Float?
+  startDate DateTime?
+  endDate   DateTime?
+  team      String? // freelancers/equipe, texto livre separado por vírgula
+  equipment String? // equipamentos usados, texto livre separado por vírgula
+  createdAt DateTime  @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  financeEntries FinanceEntry[]
+  checklistItems ChecklistItem[]
+  documents      Document[]
+}
+
+model ChecklistItem {
+  id        String   @id @default(cuid())
+  title     String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model FinanceEntry {
+  id          String    @id @default(cuid())
+  type        String // receita | despesa
+  description String
+  amount      Float
+  category    String    @default("variavel") // fixo | variavel
+  payeeType   String    @default("outro") // freelancer | equipamento | outro (só para despesa)
+  paid        Boolean   @default(true) // false = despesa pendente (conta a pagar)
+  dueDate     DateTime?
+  date        DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+}
+
+model AgendaEvent {
+  id        String   @id @default(cuid())
+  title     String
+  date      DateTime
+  notes     String?
+  createdAt DateTime @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Lead {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?
+  phone        String?
+  documentType String? // "cpf" | "cnpj"
+  document     String?
+  value        Float?
+  stage        String   @default("novo") // novo | contato | proposta | fechado | perdido
+  channel      String? // canal de origem: Instagram Ads, Google, Indicação, etc. (vira utm_source na Utmify)
+  adCost       Float? // quanto custou pra gerar esse lead (investimento em tráfego)
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Document {
+  id        String   @id @default(cuid())
+  title     String
+  type      String   @default("outro") // contrato | nota_fiscal | outro
+  status    String   @default("pendente") // pendente | enviado | assinado
+  content   String? // texto livre ou link externo do arquivo
+  fileUrl   String? // caminho público do PDF enviado
+  fileName  String? // nome original do arquivo
+  createdAt DateTime @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+}
+
+// Preferência do usuário sobre uma ação da Central de Ações (adiar/resolver).
+// A ação em si nunca é persistida — é sempre calculada ao vivo a partir dos
+// dados reais (lib/aura-actions.ts). Só a preferência é salva aqui, casada
+// pela actionKey estável (ex: "conta_vencida:financeEntry:<id>").
+model AuraActionPreference {
+  id           String    @id @default(cuid())
+  actionKey    String
+  snoozedUntil DateTime?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, actionKey])
+}
+
+// Janela de contexto de uma conversa de WhatsApp (pra permitir "e os projetos?"
+// depois de um relatório, sem repetir tudo). Expira sozinha — ver
+// lib/whatsapp/intent.ts pra a janela de 30 minutos.
+model WhatsAppConversation {
+  id            String   @id @default(cuid())
+  phoneNumber   String
+  lastIntent    String?
+  context       String? // JSON serializado
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, phoneNumber])
+}
+
+// Log de auditoria + idempotência do webhook. externalMessageId garante que
+// um evento reenviado pela Meta nunca é processado duas vezes.
+model WhatsAppMessageLog {
+  id                String   @id @default(cuid())
+  direction         String // inbound | outbound
+  messageType       String // text | audio | unsupported
+  intent            String?
+  status            String // received | processed | error | ignored_duplicate
+  externalMessageId String   @unique
+  createdAt         DateTime @default(now())
+
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
